@@ -1,0 +1,1 @@
+export PATH="/Users/akhileshbijjargi/Library/Application Support/Claude/scratch-workspaces/aa028d36-ab48-437f-879a-65a0222c5ac6/b2ec2347-eacc-4081-952d-9d76689154dd/scratch-2026-09-08-30ca0d/tata-dealership-app/tools/node/bin:$PATH"

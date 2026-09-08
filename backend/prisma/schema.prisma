@@ -1,0 +1,738 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ---------------------------------------------------------------------------
+// Tenancy
+// ---------------------------------------------------------------------------
+
+model Dealership {
+  id        String   @id @default(cuid())
+  name      String
+  code      String   @unique
+  address   String?
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now())
+
+  users               User[]
+  vehicles            Vehicle[]
+  parts               Part[]
+  stockyardLocations  StockyardLocation[]
+  vehicleModels       VehicleModel[]
+  partCategories      PartCategory[]
+}
+
+// ---------------------------------------------------------------------------
+// Users / Roles / Permissions
+// ---------------------------------------------------------------------------
+
+model Role {
+  id          String   @id @default(cuid())
+  name        String   @unique
+  description String?
+  isSystem    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+
+  users       User[]
+  permissions RolePermission[]
+}
+
+model RolePermission {
+  id         String @id @default(cuid())
+  roleId     String
+  permission String
+
+  role Role @relation(fields: [roleId], references: [id], onDelete: Cascade)
+
+  @@unique([roleId, permission])
+}
+
+model User {
+  id           String    @id @default(cuid())
+  dealershipId String?
+  email        String    @unique
+  passwordHash String
+  name         String
+  roleId       String
+  isActive     Boolean   @default(true)
+  lastLoginAt  DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  dealership Dealership? @relation(fields: [dealershipId], references: [id])
+  role       Role        @relation(fields: [roleId], references: [id])
+
+  auditLogs             AuditLog[]
+  vehicleMovements      VehicleMovement[]
+  verificationSessions  VehicleVerificationSession[]
+  verificationItems     VehicleVerificationItem[]
+  partTransactions      PartTransaction[]
+  receiptsReceived      PartReceipt[]                 @relation("receivedBy")
+  receiptsApproved      PartReceipt[]                 @relation("approvedBy")
+  issuesCreated         PartIssue[]
+  returnsReceived       PartReturn[]
+  adjustmentsRequested  PartAdjustment[]               @relation("requestedBy")
+  adjustmentsApproved   PartAdjustment[]               @relation("approvedBy")
+  stockCountsStarted    PartStockCount[]
+  importBatches         ImportBatch[]
+  exceptionsAssigned    Exception[]                    @relation("assignedTo")
+  exceptionsResolved    Exception[]                    @relation("resolvedBy")
+}
+
+// ---------------------------------------------------------------------------
+// Configurable lookups
+// ---------------------------------------------------------------------------
+
+model VehicleStatusOption {
+  id        String  @id @default(cuid())
+  code      String  @unique
+  label     String
+  isSystem  Boolean @default(false)
+  active    Boolean @default(true)
+}
+
+model Setting {
+  key         String @id
+  value       Json
+  description String?
+  updatedAt   DateTime @updatedAt
+}
+
+// ---------------------------------------------------------------------------
+// Stockyard hierarchy: Stockyard -> Zone -> Row -> Slot
+// ---------------------------------------------------------------------------
+
+enum LocationType {
+  STOCKYARD
+  ZONE
+  ROW
+  SLOT
+}
+
+model StockyardLocation {
+  id           String       @id @default(cuid())
+  dealershipId String
+  type         LocationType
+  code         String
+  name         String?
+  parentId     String?
+  active       Boolean      @default(true)
+
+  dealership Dealership          @relation(fields: [dealershipId], references: [id])
+  parent     StockyardLocation?  @relation("LocationHierarchy", fields: [parentId], references: [id])
+  children   StockyardLocation[] @relation("LocationHierarchy")
+
+  vehicles           Vehicle[]
+  movementsFrom      VehicleMovement[] @relation("movementFrom")
+  movementsTo        VehicleMovement[] @relation("movementTo")
+  verificationItems  VehicleVerificationItem[]
+  verificationSessions VehicleVerificationSession[]
+
+  @@unique([dealershipId, type, code])
+}
+
+// ---------------------------------------------------------------------------
+// Vehicles
+// ---------------------------------------------------------------------------
+
+enum VehicleClass {
+  CV
+  PV
+}
+
+model VehicleModel {
+  id           String       @id @default(cuid())
+  dealershipId String
+  name         String
+  variant      String?
+  vehicleClass VehicleClass
+  fuelType     String?
+  active       Boolean      @default(true)
+
+  dealership Dealership @relation(fields: [dealershipId], references: [id])
+  vehicles   Vehicle[]
+
+  @@unique([dealershipId, name, variant])
+}
+
+enum PhysicalStatus {
+  FOUND
+  NOT_FOUND
+  FOUND_WRONG_LOCATION
+  UNEXPECTED_VEHICLE
+  DAMAGED
+  ON_HOLD
+  UNVERIFIED
+}
+
+enum CdmsMatchStatus {
+  MATCHED
+  UNMATCHED
+  PENDING
+}
+
+model Vehicle {
+  id           String   @id @default(cuid())
+  dealershipId String
+
+  // Identification
+  vin                 String  @unique
+  chassisNumber        String  @unique
+  engineNumber         String?
+  registrationNumber   String?
+  modelId              String
+  variant              String?
+  vehicleClass         VehicleClass
+  fuelType             String?
+  transmission         String?
+  colour               String?
+
+  // Inventory
+  dateReceived    DateTime?
+  source          String?
+  invoiceNumber   String?
+  invoiceDate     DateTime?
+  locationId      String?
+  status          String   @default("IN_STOCK")
+  bookingStatus   String?
+  deliveryStatus  String?
+
+  // CDMS
+  cdmsVehicleId     String?
+  cdmsStatus        String?
+  cdmsLastUpdated   DateTime?
+  cdmsImportBatchId String?
+  cdmsMatchStatus   CdmsMatchStatus @default(PENDING)
+
+  // Physical verification
+  lastVerifiedDate  DateTime?
+  verifiedById      String?
+  physicalStatus    PhysicalStatus @default(UNVERIFIED)
+  verificationNotes String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  dealership     Dealership          @relation(fields: [dealershipId], references: [id])
+  model          VehicleModel        @relation(fields: [modelId], references: [id])
+  location       StockyardLocation?  @relation(fields: [locationId], references: [id])
+  cdmsImportBatch ImportBatch?       @relation(fields: [cdmsImportBatchId], references: [id])
+
+  movements         VehicleMovement[]
+  verificationItems VehicleVerificationItem[]
+  exceptions        Exception[]
+
+  @@index([status])
+  @@index([modelId])
+  @@index([locationId])
+  @@index([registrationNumber])
+}
+
+model VehicleMovement {
+  id             String   @id @default(cuid())
+  vehicleId      String
+  fromLocationId String?
+  toLocationId   String?
+  movedAt        DateTime @default(now())
+  userId         String
+  reason         String?
+  remarks        String?
+
+  vehicle      Vehicle            @relation(fields: [vehicleId], references: [id])
+  fromLocation StockyardLocation? @relation("movementFrom", fields: [fromLocationId], references: [id])
+  toLocation   StockyardLocation? @relation("movementTo", fields: [toLocationId], references: [id])
+  user         User               @relation(fields: [userId], references: [id])
+
+  @@index([vehicleId])
+}
+
+enum VerificationSessionStatus {
+  IN_PROGRESS
+  COMPLETED
+}
+
+model VehicleVerificationSession {
+  id           String   @id @default(cuid())
+  dealershipId String
+  scopeLocationId String?
+  startedById  String
+  startedAt    DateTime @default(now())
+  completedAt  DateTime?
+  status       VerificationSessionStatus @default(IN_PROGRESS)
+
+  expectedCount  Int @default(0)
+  verifiedCount  Int @default(0)
+  missingCount   Int @default(0)
+  unexpectedCount Int @default(0)
+  pendingCount   Int @default(0)
+
+  scopeLocation StockyardLocation? @relation(fields: [scopeLocationId], references: [id])
+  startedBy     User               @relation(fields: [startedById], references: [id])
+  items         VehicleVerificationItem[]
+}
+
+model VehicleVerificationItem {
+  id           String   @id @default(cuid())
+  sessionId    String
+  vehicleId    String?
+  scannedVin   String
+  outcome      PhysicalStatus
+  locationId   String?
+  verifiedById String
+  verifiedAt   DateTime @default(now())
+  notes        String?
+
+  session    VehicleVerificationSession @relation(fields: [sessionId], references: [id])
+  vehicle    Vehicle?                   @relation(fields: [vehicleId], references: [id])
+  location   StockyardLocation?         @relation(fields: [locationId], references: [id])
+  verifiedBy User                       @relation(fields: [verifiedById], references: [id])
+
+  @@index([sessionId])
+  @@index([vehicleId])
+}
+
+// ---------------------------------------------------------------------------
+// Spare parts master
+// ---------------------------------------------------------------------------
+
+model PartCategory {
+  id           String  @id @default(cuid())
+  dealershipId String
+  name         String
+  parentId     String?
+  active       Boolean @default(true)
+
+  dealership Dealership     @relation(fields: [dealershipId], references: [id])
+  parent     PartCategory?  @relation("CategoryHierarchy", fields: [parentId], references: [id])
+  children   PartCategory[] @relation("CategoryHierarchy")
+  parts      Part[]
+
+  @@unique([dealershipId, name, parentId])
+}
+
+model Part {
+  id           String  @id @default(cuid())
+  dealershipId String
+
+  partNumber           String  @unique
+  description          String
+  categoryId           String?
+  vehicleApplicability String?
+  unitOfMeasure        String  @default("NOS")
+  tataMotorsPartNumber String?
+  minimumStock         Int     @default(0)
+  maximumStock         Int?
+  reorderLevel         Int     @default(0)
+  binLocation          String?
+  unitCost             Decimal @default(0) @db.Decimal(12, 2)
+  active               Boolean @default(true)
+
+  // Denormalized cache of the ledger balance — always written inside the
+  // same transaction as the PartTransaction row that changes it.
+  systemStock Int @default(0)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  dealership Dealership    @relation(fields: [dealershipId], references: [id])
+  category   PartCategory? @relation(fields: [categoryId], references: [id])
+
+  transactions PartTransaction[]
+  receiptItems PartReceiptItem[]
+  issues       PartIssue[]
+  returns      PartReturn[]
+  adjustments  PartAdjustment[]
+  countItems   PartStockCountItem[]
+  exceptions   Exception[]
+
+  @@index([categoryId])
+}
+
+// ---------------------------------------------------------------------------
+// Parts ledger — the single source of truth for stock movement history
+// ---------------------------------------------------------------------------
+
+enum PartTransactionType {
+  OPENING
+  RECEIPT
+  RETAIL
+  WORKSHOP_ISSUE
+  RETURN_CUSTOMER
+  RETURN_WORKSHOP
+  RETURN_SUPPLIER
+  ADJUSTMENT
+  TRANSFER
+  WARRANTY
+  DAMAGED
+}
+
+model PartTransaction {
+  id            String              @id @default(cuid())
+  partId        String
+  type          PartTransactionType
+  quantityIn    Int                 @default(0)
+  quantityOut   Int                 @default(0)
+  balanceAfter  Int
+  referenceType String?
+  referenceId   String?
+  referenceNumber String?
+  userId        String
+  occurredAt    DateTime            @default(now())
+  reason        String?
+  remarks       String?
+
+  part Part @relation(fields: [partId], references: [id])
+  user User @relation(fields: [userId], references: [id])
+
+  @@index([partId, occurredAt])
+  @@index([referenceType, referenceId])
+}
+
+// ---------------------------------------------------------------------------
+// Receipts (GRN)
+// ---------------------------------------------------------------------------
+
+enum ReceiptStatus {
+  DRAFT
+  PENDING_APPROVAL
+  APPROVED
+  REJECTED
+}
+
+model PartReceipt {
+  id                     String        @id @default(cuid())
+  grnNumber              String        @unique
+  receiptDate            DateTime
+  supplier               String        @default("Tata Motors")
+  tataMotorsInvoiceNumber String?
+  deliveryChallan        String?
+  remarks                String?
+  status                 ReceiptStatus @default(PENDING_APPROVAL)
+  receivedById           String
+  approvedById           String?
+  approvedAt             DateTime?
+  createdAt              DateTime      @default(now())
+
+  receivedBy User @relation("receivedBy", fields: [receivedById], references: [id])
+  approvedBy User? @relation("approvedBy", fields: [approvedById], references: [id])
+  items      PartReceiptItem[]
+}
+
+model PartReceiptItem {
+  id                String  @id @default(cuid())
+  receiptId         String
+  partId            String
+  quantityOrdered   Int?
+  quantityReceived  Int
+  damagedQuantity   Int     @default(0)
+  shortQuantity     Int     @default(0)
+  unitCost          Decimal @default(0) @db.Decimal(12, 2)
+  totalCost         Decimal @default(0) @db.Decimal(12, 2)
+  batchNumber       String?
+  remarks           String?
+
+  receipt PartReceipt @relation(fields: [receiptId], references: [id], onDelete: Cascade)
+  part    Part        @relation(fields: [partId], references: [id])
+
+  @@index([partId])
+}
+
+// ---------------------------------------------------------------------------
+// Retail / workshop issue
+// ---------------------------------------------------------------------------
+
+enum PartIssueType {
+  RETAIL
+  WORKSHOP_ISSUE
+  TRANSFER
+  WARRANTY
+  DAMAGED
+}
+
+model PartIssue {
+  id                 String        @id @default(cuid())
+  issueNumber        String        @unique
+  type               PartIssueType
+  date               DateTime
+  partId             String
+  quantity           Int
+  unitPrice          Decimal?      @db.Decimal(12, 2)
+  discount           Decimal?      @db.Decimal(12, 2)
+  tax                Decimal?      @db.Decimal(12, 2)
+  total              Decimal?      @db.Decimal(12, 2)
+  salesInvoiceNumber String?
+  customerName       String?
+  customerReference  String?
+  jobCardNumber      String?
+  vehicleReference   String?
+  technicianDept     String?
+  issuedById         String
+  remarks            String?
+  createdAt          DateTime      @default(now())
+
+  part     Part @relation(fields: [partId], references: [id])
+  issuedBy User @relation(fields: [issuedById], references: [id])
+
+  @@index([partId])
+}
+
+// ---------------------------------------------------------------------------
+// Returns
+// ---------------------------------------------------------------------------
+
+enum PartReturnType {
+  CUSTOMER
+  WORKSHOP
+  SUPPLIER
+}
+
+model PartReturn {
+  id                  String         @id @default(cuid())
+  returnNumber        String         @unique
+  type                PartReturnType
+  date                DateTime
+  partId              String
+  quantity            Int
+  originalReferenceId String?
+  reason              String?
+  receivedById        String
+  remarks             String?
+  createdAt           DateTime       @default(now())
+
+  part       Part @relation(fields: [partId], references: [id])
+  receivedBy User @relation(fields: [receivedById], references: [id])
+
+  @@index([partId])
+}
+
+// ---------------------------------------------------------------------------
+// Adjustments (vehicles + parts)
+// ---------------------------------------------------------------------------
+
+enum AdjustmentReason {
+  PHYSICAL_COUNT
+  DAMAGE
+  LOSS
+  FOUND_STOCK
+  DATA_CORRECTION
+  SYSTEM_ERROR
+  RETURN
+  OTHER
+}
+
+enum AdjustmentStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+model PartAdjustment {
+  id                  String           @id @default(cuid())
+  partId              String
+  previousQuantity    Int
+  newQuantity         Int
+  difference          Int
+  reason              AdjustmentReason
+  supportingReference String?
+  status              AdjustmentStatus @default(PENDING)
+  requestedById       String
+  approvedById        String?
+  createdAt           DateTime         @default(now())
+  approvedAt          DateTime?
+
+  part        Part @relation(fields: [partId], references: [id])
+  requestedBy User @relation("requestedBy", fields: [requestedById], references: [id])
+  approvedBy  User? @relation("approvedBy", fields: [approvedById], references: [id])
+
+  stockCountItem PartStockCountItem?
+}
+
+// ---------------------------------------------------------------------------
+// Physical stock count
+// ---------------------------------------------------------------------------
+
+enum StockCountStatus {
+  IN_PROGRESS
+  SUBMITTED
+  APPROVED
+}
+
+model PartStockCount {
+  id            String           @id @default(cuid())
+  countNumber   String           @unique
+  categoryScope String?
+  rackScope     String?
+  startedById   String
+  startedAt     DateTime         @default(now())
+  completedAt   DateTime?
+  status        StockCountStatus @default(IN_PROGRESS)
+
+  startedBy User                 @relation(fields: [startedById], references: [id])
+  items     PartStockCountItem[]
+}
+
+model PartStockCountItem {
+  id               String  @id @default(cuid())
+  countId          String
+  partId           String
+  systemQuantity   Int
+  physicalQuantity Int?
+  difference       Int?
+  reason           String?
+  adjustmentId     String? @unique
+
+  count      PartStockCount  @relation(fields: [countId], references: [id], onDelete: Cascade)
+  part       Part            @relation(fields: [partId], references: [id])
+  adjustment PartAdjustment? @relation(fields: [adjustmentId], references: [id])
+
+  @@unique([countId, partId])
+}
+
+// ---------------------------------------------------------------------------
+// Imports (CDMS vehicle, parts stock, transactions)
+// ---------------------------------------------------------------------------
+
+enum ImportType {
+  CDMS_VEHICLE
+  PARTS_STOCK
+  TRANSACTION
+}
+
+enum ImportStatus {
+  VALIDATED
+  IMPORTED
+  FAILED
+}
+
+model ImportBatch {
+  id             String       @id @default(cuid())
+  type           ImportType
+  fileName       String
+  fileHash       String
+  uploadedById   String
+  uploadedAt     DateTime     @default(now())
+  status         ImportStatus @default(VALIDATED)
+  totalRows      Int          @default(0)
+  validRows      Int          @default(0)
+  errorRows      Int          @default(0)
+  duplicateRows  Int          @default(0)
+  newRecords     Int          @default(0)
+  updatedRecords Int          @default(0)
+
+  uploadedBy User        @relation(fields: [uploadedById], references: [id])
+  rows       ImportRow[]
+  vehicles   Vehicle[]
+
+  @@unique([type, fileHash])
+}
+
+enum ImportRowStatus {
+  VALID
+  ERROR
+  DUPLICATE
+}
+
+enum ImportRowAction {
+  CREATED
+  UPDATED
+  SKIPPED
+}
+
+model ImportRow {
+  id           String           @id @default(cuid())
+  batchId      String
+  rowNumber    Int
+  rawData      Json
+  status       ImportRowStatus
+  errorMessage String?
+  action       ImportRowAction?
+
+  batch ImportBatch @relation(fields: [batchId], references: [id], onDelete: Cascade)
+
+  @@index([batchId])
+}
+
+// ---------------------------------------------------------------------------
+// Exceptions (reconciliation output — vehicles + parts)
+// ---------------------------------------------------------------------------
+
+enum ExceptionEntityType {
+  VEHICLE
+  PART
+}
+
+enum ExceptionType {
+  VEHICLE_MISSING
+  VEHICLE_UNEXPECTED
+  VEHICLE_STATUS_MISMATCH
+  VEHICLE_UNVERIFIED
+  PARTS_SHORT
+  PARTS_EXCESS
+  PARTS_NOT_COUNTED
+}
+
+enum ExceptionStatus {
+  OPEN
+  UNDER_REVIEW
+  RESOLVED
+  IGNORED
+  APPROVED_ADJUSTMENT
+}
+
+model Exception {
+  id               String              @id @default(cuid())
+  type             ExceptionType
+  entityType       ExceptionEntityType
+  vehicleId        String?
+  partId           String?
+  referenceLabel   String
+  cdmsValue        String?
+  physicalValue    String?
+  systemValue      String?
+  description      String?
+  status           ExceptionStatus     @default(OPEN)
+  assignedToId     String?
+  createdAt        DateTime            @default(now())
+  resolvedAt       DateTime?
+  resolvedById     String?
+  resolutionNotes  String?
+
+  vehicle    Vehicle? @relation(fields: [vehicleId], references: [id])
+  part       Part?    @relation(fields: [partId], references: [id])
+  assignedTo User?    @relation("assignedTo", fields: [assignedToId], references: [id])
+  resolvedBy User?    @relation("resolvedBy", fields: [resolvedById], references: [id])
+
+  @@index([status])
+  @@index([vehicleId])
+  @@index([partId])
+}
+
+// ---------------------------------------------------------------------------
+// Audit log
+// ---------------------------------------------------------------------------
+
+model AuditLog {
+  id          String   @id @default(cuid())
+  userId      String?
+  role        String?
+  action      String
+  entity      String
+  entityId    String?
+  oldValue    Json?
+  newValue    Json?
+  reason      String?
+  ipAddress   String?
+  sessionInfo String?
+  createdAt   DateTime @default(now())
+
+  user User? @relation(fields: [userId], references: [id])
+
+  @@index([entity, entityId])
+  @@index([userId])
+  @@index([createdAt])
+}

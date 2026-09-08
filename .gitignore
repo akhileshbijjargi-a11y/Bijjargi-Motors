@@ -1,0 +1,12 @@
+node_modules/
+tools/node/
+dist/
+build/
+.env
+.env.*
+!.env.example
+.pgdata/
+pgdata/
+*.log
+coverage/
+.DS_Store
