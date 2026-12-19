@@ -125,8 +125,6 @@ export function OpenVariances() {
     patchMutation.mutate({ id: noteModal.id, status: noteModal.action, resolutionNotes: noteText.trim() })
   }
 
-  const data_ = data
-
   return (
     <div>
       <PageHeader title="Open Variances" subtitle="Reconciliation exceptions raised across vehicles and spare parts." />
@@ -185,9 +183,9 @@ export function OpenVariances() {
 
       {isLoading && <LoadingState label="Loading exceptions…" />}
       {error && <ErrorState message={(error as ApiRequestError).message} />}
-      {data_ && data_.items.length === 0 && <EmptyState label="No variances match these filters." />}
+      {data && data.items.length === 0 && <EmptyState label="No variances match these filters." />}
 
-      {data_ && data_.items.length > 0 && (
+      {data && data.items.length > 0 && (
         <div className="card overflow-x-auto">
           <table className="table-base">
             <thead>
@@ -205,7 +203,7 @@ export function OpenVariances() {
               </tr>
             </thead>
             <tbody>
-              {data_.items.map((ex) => {
+              {data.items.map((ex) => {
                 const canActOnRow = canAct(ex.entityType)
                 const entityLabel = ex.vehicle ? ex.vehicle.vin : ex.part ? ex.part.partNumber : '—'
                 const entityHref = ex.vehicle ? `/vehicles/${ex.vehicle.id}` : ex.part ? `/parts/${ex.part.id}` : null
@@ -276,7 +274,7 @@ export function OpenVariances() {
               })}
             </tbody>
           </table>
-          <Pagination page={data_.page} totalPages={data_.totalPages} onChange={setPage} />
+          <Pagination page={data.page} totalPages={data.totalPages} onChange={setPage} />
         </div>
       )}
 

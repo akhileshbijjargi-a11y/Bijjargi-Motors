@@ -27,17 +27,40 @@ export async function postPartTransaction(tx: Tx, input: PostPartTransactionInpu
     throw new AppError(400, "Transaction quantity must not be zero", "ZERO_QUANTITY");
   }
 
-  const part = await tx.part.findUnique({ where: { id: input.partId } });
+  const part = await tx.part.findUnique({ where: { id: input.partId }, select: { partNumber: true } });
   if (!part) throw new AppError(404, "Part could not be found", "PART_NOT_FOUND");
 
-  const newBalance = part.systemStock + input.quantity;
   const allowNegative = input.allowNegative ?? env.allowNegativeInventory;
-  if (newBalance < 0 && !allowNegative) {
-    throw new AppError(
-      422,
-      `Insufficient stock for part ${part.partNumber}: available ${part.systemStock}, requested ${-input.quantity}`,
-      "NEGATIVE_INVENTORY",
-    );
+
+  // The balance must never be computed in JavaScript from a stale read: two
+  // concurrent issues would both see the same stock and both succeed
+  // (overselling, and a lost update on the cache). Instead the change is a
+  // single atomic UPDATE. Postgres takes a row lock, so concurrent postings
+  // for one part serialise, and the guard in the WHERE clause is re-checked
+  // against the *current* value once the lock is acquired.
+  let newBalance: number;
+  if (input.quantity < 0 && !allowNegative) {
+    const guarded = await tx.part.updateMany({
+      where: { id: input.partId, systemStock: { gte: -input.quantity } },
+      data: { systemStock: { increment: input.quantity } },
+    });
+    if (guarded.count === 0) {
+      const current = await tx.part.findUniqueOrThrow({ where: { id: input.partId }, select: { systemStock: true } });
+      throw new AppError(
+        422,
+        `Insufficient stock for part ${part.partNumber}: available ${current.systemStock}, requested ${-input.quantity}`,
+        "NEGATIVE_INVENTORY",
+      );
+    }
+    // We still hold the row lock from the UPDATE, so this read is our own value.
+    newBalance = (await tx.part.findUniqueOrThrow({ where: { id: input.partId }, select: { systemStock: true } })).systemStock;
+  } else {
+    const updated = await tx.part.update({
+      where: { id: input.partId },
+      data: { systemStock: { increment: input.quantity } },
+      select: { systemStock: true },
+    });
+    newBalance = updated.systemStock;
   }
 
   const quantityIn = input.quantity > 0 ? input.quantity : 0;
@@ -57,11 +80,6 @@ export async function postPartTransaction(tx: Tx, input: PostPartTransactionInpu
       reason: input.reason,
       remarks: input.remarks,
     },
-  });
-
-  await tx.part.update({
-    where: { id: input.partId },
-    data: { systemStock: newBalance },
   });
 
   return transaction;

@@ -96,7 +96,14 @@ export function VehicleAgeingReport() {
                 <BarChart data={data.summary} margin={{ top: 8, right: 16, left: 0, bottom: 8 }}>
                   <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" vertical={false} />
                   <XAxis dataKey="bucket" tick={{ fontSize: 12, fill: '#64748b' }} tickLine={false} axisLine={{ stroke: '#e2e8f0' }} />
-                  <YAxis allowDecimals={false} tick={{ fontSize: 12, fill: '#64748b' }} tickLine={false} axisLine={false} width={32} />
+                  <YAxis
+                    allowDecimals={false}
+                    domain={[0, (max: number) => Math.max(1, Math.ceil(max))]}
+                    tick={{ fontSize: 12, fill: '#64748b' }}
+                    tickLine={false}
+                    axisLine={false}
+                    width={32}
+                  />
                   <Tooltip
                     cursor={{ fill: '#f1f5f9' }}
                     contentStyle={{ borderRadius: 8, borderColor: '#e2e8f0', fontSize: 13 }}

@@ -38,6 +38,8 @@ import { searchRouter } from "./modules/search/search.routes.js";
 export function createApp() {
   const app = express();
 
+  if (env.trustProxy) app.set("trust proxy", 1);
+
   app.use(helmet());
   app.use(cors({ origin: env.corsOrigin }));
   app.use(express.json({ limit: "10mb" }));

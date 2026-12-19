@@ -1,5 +1,4 @@
 node_modules/
-tools/node/
 dist/
 build/
 .env
@@ -10,3 +9,6 @@ pgdata/
 *.log
 coverage/
 .DS_Store
+
+# Local, machine-specific tooling (portable Node used during development)
+tools/

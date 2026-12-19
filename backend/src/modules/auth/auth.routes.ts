@@ -14,7 +14,7 @@ export const authRouter = Router();
 
 const loginLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
-  limit: 10,
+  limit: env.loginRateLimit,
   standardHeaders: true,
   legacyHeaders: false,
   message: { success: false, error: { code: "TOO_MANY_ATTEMPTS", message: "Too many login attempts. Try again later." } },

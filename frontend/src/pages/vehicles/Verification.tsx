@@ -332,7 +332,13 @@ function ActiveSession({ sessionId, onExit }: { sessionId: string; onExit: () =>
       {canVerify && session.status === 'IN_PROGRESS' && (
         <div className="card mb-4 p-4">
           <h2 className="mb-3 text-sm font-semibold text-slate-700">Scan Vehicle</h2>
-          <div className="flex flex-wrap items-end gap-3">
+          <form
+            className="flex flex-wrap items-end gap-3"
+            onSubmit={(e) => {
+              e.preventDefault()
+              submitScan()
+            }}
+          >
             <div className="min-w-[200px] flex-1">
               <Field label="VIN">
                 <input
@@ -341,9 +347,6 @@ function ActiveSession({ sessionId, onExit }: { sessionId: string; onExit: () =>
                   autoFocus
                   value={vin}
                   onChange={(e) => setVin(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') submitScan()
-                  }}
                   placeholder="Scan or type VIN, then press Enter"
                 />
               </Field>
@@ -380,10 +383,10 @@ function ActiveSession({ sessionId, onExit }: { sessionId: string; onExit: () =>
                 <input className="input" value={notes} onChange={(e) => setNotes(e.target.value)} />
               </Field>
             </div>
-            <button className="btn btn-primary" disabled={!vin.trim() || scanMutation.isPending} onClick={submitScan}>
+            <button type="submit" className="btn btn-primary" disabled={!vin.trim() || scanMutation.isPending}>
               {scanMutation.isPending ? 'Scanning…' : 'Scan'}
             </button>
-          </div>
+          </form>
           {scanMutation.isError && (
             <div className="mt-2 text-sm text-rose-600">{(scanMutation.error as ApiRequestError).message}</div>
           )}
